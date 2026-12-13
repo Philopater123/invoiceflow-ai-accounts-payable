@@ -1,0 +1,594 @@
+{
+  "name": "InvoiceFlow - Invoice Intake",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "=subject:invoice has:attachment filename:pdf"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "facc326d-4dba-4747-9715-dc9dec5cbc55",
+      "name": "New Invoice Email",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b30b7c14-547c-4b72-8488-e0bd50054789",
+              "leftValue": "={{ $binary.attachment_0?.mimeType === 'application/pdf' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        0
+      ],
+      "id": "8790b3e1-07b6-4224-aacf-564a8f3fcd7d",
+      "name": "Has PDF?"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "af19a68b-1a09-45b8-acd4-3376a8fa80e2",
+      "name": "Extract PDF Text"
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.text }}",
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoice_number\": { \"type\": [\"string\", \"null\"], \"description\": \"Invoice number exactly as written\" },\n    \"vendor_name\":    { \"type\": [\"string\", \"null\"], \"description\": \"Company that issued the invoice\" },\n    \"invoice_date\":   { \"type\": [\"string\", \"null\"], \"description\": \"Invoice date exactly as written\" },\n    \"due_date\":       { \"type\": [\"string\", \"null\"], \"description\": \"Due date exactly as written\" },\n    \"currency\":       { \"type\": [\"string\", \"null\"], \"description\": \"3-letter currency code, e.g. EGP or USD\" },\n    \"subtotal\":       { \"type\": [\"number\", \"null\"] },\n    \"tax_amount\":     { \"type\": [\"number\", \"null\"] },\n    \"total_amount\":   { \"type\": [\"number\", \"null\"], \"description\": \"Final total to pay, only if written\" },\n    \"items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": { \"type\": \"string\" },\n          \"quantity\":    { \"type\": \"number\" },\n          \"unit_price\":  { \"type\": \"number\" },\n          \"amount\":      { \"type\": \"number\" }\n        }\n      }\n    }\n  },\n  \"required\": [\"invoice_number\", \"vendor_name\", \"invoice_date\", \"due_date\", \"currency\", \"subtotal\", \"tax_amount\", \"total_amount\", \"items\"]\n}",
+        "options": {
+          "systemPromptTemplate": "You extract data from invoices. Only extract values that are explicitly written in the text. If a field is missing or unclear, return null. Never guess, invent or calculate a missing value."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "dfb8f8b2-d7de-4c63-84c4-5d2b7e61741c",
+      "name": "AI Extract Invoice"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        832,
+        112
+      ],
+      "id": "d73dc600-658a-4da3-b77f-e0b255ff512c",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = $input.first().json.output;\nconst email = $('Loop Over Invoices').first().json;\n\n// أي صيغة تاريخ → YYYY-MM-DD\nfunction toISODate(v) {\n  if (!v) return null;\n  const s = String(v).trim();\n  const formats = ['yyyy-MM-dd', 'dd/MM/yyyy', 'd/M/yyyy', 'dd-MM-yyyy', 'MMMM d, yyyy', 'MMM d, yyyy', 'd MMMM yyyy'];\n  for (const f of formats) {\n    const d = DateTime.fromFormat(s, f);\n    if (d.isValid) return d.toISODate();\n  }\n  const iso = DateTime.fromISO(s);\n  return iso.isValid ? iso.toISODate() : null;\n}\n\n// \"$1,250.50\" → 1250.5\nfunction toNumber(v) {\n  if (v === null || v === undefined || v === '') return null;\n  if (typeof v === 'number') return v;\n  const n = parseFloat(String(v).replace(/[^0-9.\\-]/g, ''));\n  return isNaN(n) ? null : n;\n}\n\nconst invoice = {\n  invoice_number: out.invoice_number ? String(out.invoice_number).trim() : null,\n  vendor_name: out.vendor_name ? String(out.vendor_name).trim() : null,\n  vendor_email: email.from?.value?.[0]?.address || null,\n  invoice_date: toISODate(out.invoice_date),\n  due_date: toISODate(out.due_date),\n  currency: (out.currency || 'EGP').toUpperCase().slice(0, 3),\n  subtotal: toNumber(out.subtotal),\n  tax_amount: toNumber(out.tax_amount),\n  total_amount: toNumber(out.total_amount),\n  items: Array.isArray(out.items) ? out.items : [],\n  source_email_id: email.id,\n  email_subject: email.subject,\n};\n\n// الحقول اللي لو ناقصة، الفاتورة محتاجة مراجعة\nconst missing = ['invoice_number', 'vendor_name', 'due_date', 'total_amount']\n  .filter(k => invoice[k] === null);\n\nreturn [{ json: { ...invoice, missing_fields: missing, is_valid: missing.length === 0 } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -96
+      ],
+      "id": "6b0b0c76-81b8-4b79-b15f-e06fe0a8260d",
+      "name": "Clean Invoice Data"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8a660c25-e679-423a-8e95-765a83b33950",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1424,
+        -96
+      ],
+      "id": "03fab5c3-2c90-49e8-8977-caf83bcb4a30",
+      "name": "Is Valid?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into ap_invoices\n  (invoice_number, vendor_name, vendor_email, invoice_date, due_date,\n   currency, subtotal, tax_amount, total_amount, items, source_email_id)\nvalues ($1, $2, $3, $4::date, $5::date, $6, $7, $8, $9, $10::jsonb, $11)\non conflict (vendor_name, invoice_number) do nothing\nreturning id;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoice_number, $json.vendor_name, $json.vendor_email, $json.invoice_date, $json.due_date, $json.currency, $json.subtotal, $json.tax_amount, $json.total_amount, JSON.stringify($json.items), $json.source_email_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1776,
+        -112
+      ],
+      "id": "24d90c26-f847-4bc4-9f79-3a2806544450",
+      "name": "Save Invoice",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c5ab5c9d-3f76-48d6-bc53-49946d99e389",
+              "leftValue": "={{ !!$json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2000,
+        -112
+      ],
+      "id": "a7a526d1-0b26-4ac2-bfcf-e780cd76398a",
+      "name": "Is New Invoice?"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=🧾 فاتورة جديدة اتسجلت\n\n🏢 المورد: {{ $('Clean Invoice Data').first().json.vendor_name }}\n🔢 رقم الفاتورة: {{ $('Clean Invoice Data').first().json.invoice_number }}\n💰 المبلغ: {{ $('Clean Invoice Data').first().json.total_amount }} {{ $('Clean Invoice Data').first().json.currency }}\n📅 ميعاد الدفع: {{ $('Clean Invoice Data').first().json.due_date }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2224,
+        -176
+      ],
+      "id": "7f79495b-88b3-46ea-b087-a108f4e7c9d5",
+      "name": "Notify Saved",
+      "webhookId": "2a0b4c19-0abe-4247-8dd8-54a1cde2fb26",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=⚠️ فاتورة مكررة ومااتسجلتش\n\n🏢 المورد: {{ $('Clean Invoice Data').first().json.vendor_name }}\n🔢 رقم الفاتورة: {{ $('Clean Invoice Data').first().json.invoice_number }}\n\nالفاتورة دي متسجلة قبل كده، اتأكد إنها ماتدفعتش مرتين.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2224,
+        -16
+      ],
+      "id": "d01c3dbf-6310-4c4c-88be-f2d199c1531c",
+      "name": "Notify Duplicate",
+      "webhookId": "2855d977-83fb-4636-9465-79d737f16d3d",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=🔍 فاتورة محتاجة مراجعة يدوية\n\n📧 الإيميل: {{ $('Clean Invoice Data').first().json.email_subject }}\n❓ ناقص: {{ $('Clean Invoice Data').first().json.missing_fields.join(', ').replace(/_/g, ' ') }}\n\nالفاتورة مااتسجلتش. راجعها وسجّلها بإيدك.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1648,
+        0
+      ],
+      "id": "5c52ea5c-dbce-40eb-b427-1146aca5c9f9",
+      "name": "Notify Needs Review",
+      "webhookId": "50a8a7af-661b-4eaf-aac8-31720b0597d3",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into ap_processing_log (email_id, email_from, outcome, details)\nvalues ($1, $2, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [$('Clean Invoice Data').first().json.source_email_id, $('Clean Invoice Data').first().json.vendor_email, 'saved', $('Clean Invoice Data').first().json.invoice_number] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2448,
+        -176
+      ],
+      "id": "e7e7b485-acb4-4403-b533-c5bd22ba918a",
+      "name": "Log Saved",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into ap_processing_log (email_id, email_from, outcome, details)\nvalues ($1, $2, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [$('Clean Invoice Data').first().json.source_email_id, $('Clean Invoice Data').first().json.vendor_email, 'duplicate', $('Clean Invoice Data').first().json.invoice_number] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2448,
+        -16
+      ],
+      "id": "0ab09ac9-f166-46db-bda7-694216f7fcf8",
+      "name": "Log Duplicate",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into ap_processing_log (email_id, email_from, outcome, details)\nvalues ($1, $2, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [$('Clean Invoice Data').first().json.source_email_id, $('Clean Invoice Data').first().json.vendor_email, 'needs_review', 'missing: ' + $('Clean Invoice Data').first().json.missing_fields.join(', ')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1872,
+        0
+      ],
+      "id": "635b9f94-641f-44da-ba97-c141edab2124",
+      "name": "Log Needs Review",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        224,
+        0
+      ],
+      "id": "19eac479-45bc-4d54-9f7e-406366f73123",
+      "name": "Loop Over Invoices"
+    }
+  ],
+  "connections": {
+    "New Invoice Email": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF?": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "AI Extract Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Extract Invoice",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Extract Invoice": {
+      "main": [
+        [
+          {
+            "node": "Clean Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Is Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid?": {
+      "main": [
+        [
+          {
+            "node": "Save Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Invoice": {
+      "main": [
+        [
+          {
+            "node": "Is New Invoice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Invoice?": {
+      "main": [
+        [
+          {
+            "node": "Notify Saved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Saved": {
+      "main": [
+        [
+          {
+            "node": "Log Saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Log Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Needs Review": {
+      "main": [
+        [
+          {
+            "node": "Log Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Invoices": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Has PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Saved": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Needs Review": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

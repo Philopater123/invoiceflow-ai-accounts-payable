@@ -1,0 +1,61 @@
+{
+  "name": "InvoiceFlow - Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "45238f29-c145-435c-af0a-00382aa4ae48",
+      "name": "When Any Workflow Fails"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=🚨 فيه workflow وقع!\n\n⚙️ الـ Workflow: {{ $json.workflow.name }}\n📍 الـ Node: {{ $json.execution.lastNodeExecuted }}\n❗ الخطأ: {{ ($json.execution.error?.message || 'مش معروف').replace(/[_*`\\[\\]]/g, ' ').slice(0, 300) }}\n🕐 الوقت: {{ $now.setZone('Africa/Cairo').toFormat('dd/MM HH:mm') }}\n🔢 Execution ID: {{ $json.execution.id }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "dea65516-38a4-4642-8ff6-3cf53ad5c8db",
+      "name": "Alert Error",
+      "webhookId": "ef67488b-57ca-4221-ae4c-1324335c4d4f",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "When Any Workflow Fails": {
+      "main": [
+        [
+          {
+            "node": "Alert Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Africa/Cairo"
+  }
+}

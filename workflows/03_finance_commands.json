@@ -1,0 +1,463 @@
+{
+  "name": "InvoiceFlow - Finance Commands",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5ce9c625-e103-4922-bd78-4ef495ec8d8e",
+      "name": "Finance Bot Message",
+      "webhookId": "73ceeaf9-c30c-445c-88f5-bffe276a0dba",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "ea0b2360-74c5-44fe-bb71-fb34165a5fff",
+              "leftValue": "={{ String($json.message.chat.id) }}",
+              "rightValue": "YOUR_FINANCE_GROUP_CHAT_ID",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        224,
+        0
+      ],
+      "id": "68e6e73b-472d-4f6a-8a47-4dccd2a78023",
+      "name": "From Finance Group?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "736e527a-db62-4068-b6b1-a77b7333abe5",
+              "leftValue": "={{ $json.command }}",
+              "rightValue": "/paid",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "5cf9b2e6-c82a-4ead-910c-088a58b9476e",
+      "name": "Is /paid?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "836b4039-cafb-48b8-b8a9-59c1ab6f4151",
+              "leftValue": "={{ !!$json.invoice_number }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        -192
+      ],
+      "id": "51480053-0246-44c3-b55b-018909422024",
+      "name": "Has Invoice Number?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with updated as (\n  update ap_invoices\n  set status = 'paid', paid_at = now(), paid_by = $2\n  where upper(invoice_number) = $1 and status = 'unpaid'\n  returning invoice_number, vendor_name, total_amount, currency\n)\nselect\n  (select count(*) from ap_invoices where upper(invoice_number) = $1)::int as found,\n  (select count(*) from updated)::int as updated_count,\n  (select vendor_name from updated limit 1) as vendor_name,\n  (select total_amount from updated limit 1) as total_amount,\n  (select currency from updated limit 1) as currency;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoice_number, $json.paid_by] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        -288
+      ],
+      "id": "32244ee9-babd-4d9a-8f58-3da42a91d48c",
+      "name": "Mark As Paid",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.updated_count }}",
+                    "rightValue": "=0",
+                    "operator": {
+                      "type": "number",
+                      "operation": "gt"
+                    },
+                    "id": "fad4ae99-af85-4df2-b603-ca1563e5d423"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ec7b8d59-2798-4567-ba4a-1dcf567fd9be",
+                    "leftValue": "={{ $json.found }}",
+                    "rightValue": "=0",
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1296,
+        -272
+      ],
+      "id": "dc02ab77-8b3a-4d16-b3dc-a818b6bffbbd",
+      "name": "What Happened?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3d8231a-b453-407e-8696-57d779735799",
+              "name": "command",
+              "value": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "2de6a123-02c2-4451-8874-12439a410e32",
+              "name": "invoice_number",
+              "value": "={{ (($json.message.text || '').trim().split(/\\s+/)[1] || '').toUpperCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "4b18a2ee-6df5-47b6-87dd-b280cf465c1a",
+              "name": "paid_by",
+              "value": "={{ $json.message.from.first_name }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "1f6a52b1-a37d-4247-82c9-dfda16417ecf",
+      "name": "Parse Command"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=✅ الفاتورة {{ $('Parse Command').first().json.invoice_number }} اتعلّمت مدفوعة\n\n🏢 المورد: {{ $json.vendor_name }}\n💰 المبلغ: {{ $json.total_amount }} {{ $json.currency }}\n👤 سجّلها: {{ $('Parse Command').first().json.paid_by }}\n\nالتذكيرات بتاعتها وقفت.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1520,
+        -400
+      ],
+      "id": "afa371b2-d53d-432f-90fa-c6a126cf8bf5",
+      "name": "Reply Paid",
+      "webhookId": "15b54243-492a-4297-a84f-5b789f94523c",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=❌ مالقيتش فاتورة برقم {{ $('Parse Command').first().json.invoice_number }} اتأكد من الرقم وجرّب تاني.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1616,
+        -288
+      ],
+      "id": "bef33450-e1fa-44f9-b46b-e148a02f6510",
+      "name": "Reply Not Found",
+      "webhookId": "7b0bc7c3-d749-4e9a-bb1a-fba7d402793a",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=ℹ️ الفاتورة {{ $('Parse Command').first().json.invoice_number }} متعلّمة مدفوعة قبل كده.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1520,
+        -160
+      ],
+      "id": "5e7c02ad-e5a5-45e1-9f86-ff80b8fca7d4",
+      "name": "Reply Already Paid",
+      "webhookId": "1707cc28-b7d3-4ccb-8aa9-edf3ff15fd60",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "اكتب الأمر كده: /paid INV-1001",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "1ce01f04-ddde-4b09-a2f7-2964e30ffa55",
+      "name": "Reply Usage",
+      "webhookId": "f5e18bda-1b71-4deb-857e-53058d7e1db4",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Finance Bot Message": {
+      "main": [
+        [
+          {
+            "node": "From Finance Group?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From Finance Group?": {
+      "main": [
+        [
+          {
+            "node": "Parse Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is /paid?": {
+      "main": [
+        [
+          {
+            "node": "Has Invoice Number?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Invoice Number?": {
+      "main": [
+        [
+          {
+            "node": "Mark As Paid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply Usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark As Paid": {
+      "main": [
+        [
+          {
+            "node": "What Happened?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Command": {
+      "main": [
+        [
+          {
+            "node": "Is /paid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What Happened?": {
+      "main": [
+        [
+          {
+            "node": "Reply Paid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply Already Paid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timezone": "Africa/Cairo"
+  }
+}

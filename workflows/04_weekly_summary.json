@@ -1,0 +1,104 @@
+{
+  "name": "InvoiceFlow - Weekly Summary",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "fa3d016a-944e-4b5e-8773-2f3228a12daf",
+      "name": "Every Sunday 9 AM"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with today as (select (now() at time zone 'Africa/Cairo')::date as d)\nselect\n  count(*) filter (where status = 'unpaid' and due_date < d)::int as overdue_count,\n  coalesce(sum(total_amount) filter (where status = 'unpaid' and due_date < d), 0) as overdue_total,\n  count(*) filter (where status = 'unpaid' and due_date between d and d + 6)::int as due_week_count,\n  coalesce(sum(total_amount) filter (where status = 'unpaid' and due_date between d and d + 6), 0) as due_week_total,\n  count(*) filter (where status = 'unpaid')::int as unpaid_count,\n  coalesce(sum(total_amount) filter (where status = 'unpaid'), 0) as unpaid_total,\n  count(*) filter (where status = 'paid' and paid_at >= now() - interval '7 days')::int as paid_week_count,\n  coalesce(sum(total_amount) filter (where status = 'paid' and paid_at >= now() - interval '7 days'), 0) as paid_week_total,\n\n  string_agg(\n    '• ' || vendor_name || ' — ' || invoice_number || ' — '\n    || to_char(total_amount, 'FM999,999,990.00') || ' ' || currency\n    || ' (متأخرة ' || (d - due_date) || ' يوم)',\n    E'\\n' order by due_date\n  ) filter (where status = 'unpaid' and due_date < d) as overdue_list,\n\n  string_agg(\n    '• ' || vendor_name || ' — ' || invoice_number || ' — '\n    || to_char(total_amount, 'FM999,999,990.00') || ' ' || currency\n    || ' (آخر ميعاد ' || to_char(due_date, 'DD/MM') || ')',\n    E'\\n' order by due_date\n  ) filter (where status = 'unpaid' and due_date between d and d + 6) as due_week_list,\n\n  string_agg(\n    '• ' || vendor_name || ' — ' || invoice_number || ' — '\n    || to_char(total_amount, 'FM999,999,990.00') || ' ' || currency\n    || ' (آخر ميعاد ' || to_char(due_date, 'DD/MM') || ')',\n    E'\\n' order by due_date\n  ) filter (where status = 'unpaid' and due_date > d + 6) as later_list,\n\n  string_agg(\n    '• ' || vendor_name || ' — ' || invoice_number || ' — '\n    || to_char(total_amount, 'FM999,999,990.00') || ' ' || currency\n    || ' (اتدفعت ' || to_char(paid_at at time zone 'Africa/Cairo', 'DD/MM')\n    || ' — سجّلها ' || coalesce(paid_by, 'مش معروف') || ')',\n    E'\\n' order by paid_at\n  ) filter (where status = 'paid' and paid_at >= now() - interval '7 days') as paid_list\n\nfrom ap_invoices, today;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "3470d359-0308-4df6-b63f-cf7b690eccd7",
+      "name": "Get Weekly Numbers",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=📊 ملخص الأسبوع — InvoiceFlow\n\n💰 إجمالي اللي لسه ماتدفعش: {{ $json.unpaid_count }} فاتورة — {{ Number($json.unpaid_total).toLocaleString('en-US', {minimumFractionDigits: 2}) }} EGP\n\n🔴 متأخر ({{ $json.overdue_count }} — {{ Number($json.overdue_total).toLocaleString('en-US', {minimumFractionDigits: 2}) }} EGP):\n{{ $json.overdue_list || 'مفيش 👌' }}\n\n🟡 مستحق خلال 7 أيام ({{ $json.due_week_count }} — {{ Number($json.due_week_total).toLocaleString('en-US', {minimumFractionDigits: 2}) }} EGP):\n{{ $json.due_week_list || 'مفيش 👌' }}\n\n⚪ لسه بدري:\n{{ $json.later_list || 'مفيش' }}\n\n✅ اتدفع آخر 7 أيام ({{ $json.paid_week_count }} — {{ Number($json.paid_week_total).toLocaleString('en-US', {minimumFractionDigits: 2}) }} EGP):\n{{ $json.paid_list || 'مفيش فواتير اتدفعت الأسبوع ده' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "c791ebce-3cd3-4f41-99c1-63ab4ece9947",
+      "name": "Send Weekly Summary",
+      "webhookId": "de1b7e62-ba70-458e-8d38-e6cf58a66008",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Every Sunday 9 AM": {
+      "main": [
+        [
+          {
+            "node": "Get Weekly Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Weekly Numbers": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timezone": "Africa/Cairo"
+  }
+}

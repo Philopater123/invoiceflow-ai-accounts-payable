@@ -1,0 +1,225 @@
+{
+  "name": "InvoiceFlow - Payment Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with today as (select (now() at time zone 'Africa/Cairo')::date as d)\nselect\n  i.id,\n  i.invoice_number,\n  i.vendor_name,\n  i.total_amount,\n  i.currency,\n  to_char(i.due_date, 'YYYY-MM-DD') as due_date_text,\n  (i.due_date - t.d) as days_left,\n  case when i.due_date < t.d then 'overdue' else 'due_soon' end as reminder_type\nfrom ap_invoices i, today t\nwhere i.status = 'unpaid'\n  and i.due_date <= t.d + 3\n  and (\n    (i.due_date >= t.d and i.last_reminder_sent is null)\n    or\n    (i.due_date < t.d and (i.last_reminder_sent is null or i.last_reminder_sent <= t.d - 3))\n  )\norder by i.due_date;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "e9e55b94-dd0d-48b6-96f3-f1aeb6c74054",
+      "name": "Get Invoices To Remind",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9b008f08-079a-4605-8773-1101a08f915d",
+              "leftValue": "={{ $json.reminder_type }}",
+              "rightValue": "overdue",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        0
+      ],
+      "id": "39053404-ac16-43e1-9c84-43f26ec1892f",
+      "name": "Is Overdue?"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=⏰ فاتورة ميعادها قرّب\n\n🏢 المورد: {{ $json.vendor_name }}\n🔢 رقم الفاتورة: {{ $json.invoice_number }}\n💰 المبلغ: {{ $json.total_amount }} {{ $json.currency }}\n📅 ميعاد الدفع: {{ $json.due_date_text }} ({{ $json.days_left == 0 ? 'النهارده' : 'فاضل ' + $json.days_left + ' يوم' }})\n\nلما تدفعها ابعت: /paid {{ $json.invoice_number }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        96
+      ],
+      "id": "50261f8d-997d-4569-83ac-32a0e5070396",
+      "name": "Due Soon Reminder",
+      "webhookId": "793b94ca-ae75-43b8-a38b-be5f4b10c397",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_FINANCE_GROUP_CHAT_ID",
+        "text": "=🚨 فاتورة متأخرة\n\n🏢 المورد: {{ $json.vendor_name }}\n🔢 رقم الفاتورة: {{ $json.invoice_number }}\n💰 المبلغ: {{ $json.total_amount }} {{ $json.currency }}\n📅 كان ميعادها: {{ $json.due_date_text }} (متأخرة {{ Math.abs($json.days_left) }} يوم)\n\nلما تدفعها ابعت: /paid {{ $json.invoice_number }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "0b8df302-cf7c-4518-afbf-35a969114f30",
+      "name": "Overdue Alert",
+      "webhookId": "1082a19f-db29-49ee-953d-b38124d76562",
+      "credentials": {
+        "telegramApi": {
+          "name": "InvoiceFlow Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update ap_invoices\nset last_reminder_sent = (now() at time zone 'Africa/Cairo')::date\nwhere id = $1;",
+        "options": {
+          "queryReplacement": "={{ $('Get Invoices To Remind').item.json.id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "edcd5da7-09d2-4ed6-8859-700e04fdf5a9",
+      "name": "Mark Reminder Sent",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "da14ba56-437f-4cea-9899-19825c8848bf",
+      "name": "Every Day 9 AM"
+    }
+  ],
+  "connections": {
+    "Get Invoices To Remind": {
+      "main": [
+        [
+          {
+            "node": "Is Overdue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Overdue?": {
+      "main": [
+        [
+          {
+            "node": "Overdue Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Due Soon Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Overdue Alert": {
+      "main": [
+        [
+          {
+            "node": "Mark Reminder Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Due Soon Reminder": {
+      "main": [
+        [
+          {
+            "node": "Mark Reminder Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Day 9 AM": {
+      "main": [
+        [
+          {
+            "node": "Get Invoices To Remind",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}
