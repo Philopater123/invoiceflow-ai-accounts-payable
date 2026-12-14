@@ -83,6 +83,10 @@ The `sample-invoices/` folder contains 5 generated PDFs that cover the edge case
 
 Finance commands tested: paid ✅ · already paid ℹ️ · not found ❌ · missing number (usage help) · private chat (ignored 🔒).
 
+## Demo
+
+🎥 Watch the demo video on LinkedIn: [InvoiceFlow demo](https://lnkd.in/p/eqNtfqTH)
+
 ## Screenshots
 
 | | |
